@@ -1,446 +1,268 @@
 <div align="center">
   <br />
-    <a href="https://youtu.be/R8CIO1DZ2b8" target="_blank">
-      <img src="https://github.com/adrianhajdin/zoom-clone/assets/67959015/f09a8421-67d3-45ce-b9bc-a791cdc2774b" alt="Project Banner">
-    </a>
+  <h1>🎯 MeetingInsight</h1>
+  <h3>AI-Powered Meeting Transcription & Business Intelligence Platform</h3>
+  <p>Transform your meetings into actionable insights with real-time transcription, speaker diarization, and intelligent Q&A</p>
   
-  <br />
-
   <div>
     <img src="https://img.shields.io/badge/-TypeScript-black?style=for-the-badge&logoColor=white&logo=typescript&color=3178C6" alt="typescript" />
-    <img src="https://img.shields.io/badge/-Next_JS-black?style=for-the-badge&logoColor=white&logo=nextdotjs&color=000000" alt="nextdotjs" />
+    <img src="https://img.shields.io/badge/-Next.js-black?style=for-the-badge&logoColor=white&logo=nextdotjs&color=000000" alt="nextdotjs" />
     <img src="https://img.shields.io/badge/-Tailwind_CSS-black?style=for-the-badge&logoColor=white&logo=tailwindcss&color=06B6D4" alt="tailwindcss" />
+    <img src="https://img.shields.io/badge/-Deepgram-black?style=for-the-badge&logoColor=white&logo=deepgram&color=0C64F5" alt="deepgram" />
   </div>
-
-  <h3 align="center">A Zoom Clone</h3>
-
-   <div align="center">
-     Build this project step by step with our detailed tutorial on <a href="https://www.youtube.com/@javascriptmastery/videos" target="_blank"><b>JavaScript Mastery</b></a> YouTube. Join the JSM family!
-    </div>
 </div>
 
-## 📋 <a name="table">Table of Contents</a>
+## 📋 Table of Contents
 
-1. 🤖 [Introduction](#introduction)
-2. ⚙️ [Tech Stack](#tech-stack)
-3. 🔋 [Features](#features)
-4. 🤸 [Quick Start](#quick-start)
-5. 🕸️ [Assets & Code](#snippets)
-6. 🚀 [More](#more)
+1. [Introduction](#introduction)
+2. [Key Features](#key-features)
+3. [Tech Stack](#tech-stack)
+4. [Getting Started](#getting-started)
+5. [Environment Variables](#environment-variables)
+6. [Project Structure](#project-structure)
+7. [Features in Detail](#features-in-detail)
+8. [Contributing](#contributing)
+9. [License](#license)
 
-## 🚨 Tutorial
+## 🚀 Introduction
 
-This repository contains the code corresponding to an in-depth tutorial available on our YouTube channel, <a href="https://www.youtube.com/@javascriptmastery/videos" target="_blank"><b>JavaScript Mastery</b></a>. 
+**MeetingInsight** is a comprehensive meeting intelligence platform that goes beyond simple video conferencing. It provides real-time AI-powered transcription, speaker identification, business insights extraction, and an intelligent Q&A system to help teams extract maximum value from their meetings.
 
-If you prefer visual learning, this is the perfect resource for you. Follow our tutorial to learn how to build projects like these step-by-step in a beginner-friendly manner!
+### What Makes It Different?
 
-<a href="https://youtu.be/R8CIO1DZ2b8" target="_blank"><img src="https://github.com/sujatagunale/EasyRead/assets/151519281/1736fca5-a031-4854-8c09-bc110e3bc16d" /></a>
+- **🎤 Real-time Multi-Speaker Transcription**: Captures audio from all participants (local + remote) with accurate speaker diarization
+- **🧠 Business Intelligence**: Automatically extracts problems, pain points, expectations, decisions, and action items
+- **💬 Intelligent Q&A**: Ask questions mid-meeting about what's been discussed using AI-powered responses
+- **📊 Comprehensive Analytics**: Get detailed insights on meeting engagement, sentiment, topics, and more
+- **📝 Professional Transcripts**: Generate beautifully formatted transcripts with business insights
 
-## <a name="introduction">🤖 Introduction</a>
+## ✨ Key Features
 
-Built with the latest Next.js and TypeScript, this project replicates Zoom, a widely used video conferencing tool. It enables users to securely log in, create meetings and access various meeting functionalities such as recording, screen sharing, and managing participants.
+### 🎯 Core Capabilities
 
-If you're getting started and need assistance or face any bugs, join our active Discord community with over 30 thousand members. It's a place where people help each other out.
+- **Real-time Transcription**: Live transcription with Deepgram's advanced speech recognition
+- **Speaker Diarization**: Automatically identifies and labels different speakers
+- **Multi-Audio Capture**: Captures audio from local microphone + remote participants
+- **Business Insights Extraction**:
+  - Problems & Issues identified
+  - Pain Points & Frustrations
+  - Expectations & Needs expressed
+  - Productivity Blockers
+  - Decisions Made
+  - Action Items with assignments
+- **Intelligent Q&A Chatbot**: Ask questions about the meeting in real-time
+- **Meeting Analytics**:
+  - Engagement metrics
+  - Sentiment analysis
+  - Topic classification
+  - Speaking rate analysis
+  - Question tracking
+- **Professional Transcript Export**: Generate comprehensive meeting reports
 
-<a href="https://discord.com/invite/n6EdbFJ" target="_blank"><img src="https://github.com/sujatagunale/EasyRead/assets/151519281/618f4872-1e10-42da-8213-1d69e486d02e" /></a>
+### 🎥 Video Conferencing Features
 
-## <a name="tech-stack">⚙️ Tech Stack</a>
+- Secure authentication with Clerk
+- Create and join meetings
+- Schedule future meetings
+- View past meetings and recordings
+- Personal meeting rooms
+- Screen sharing
+- Meeting controls (mute, video, etc.)
 
-- Next.js
-- TypeScript
-- Clerk
-- getstream
-- shadcn
-- Tailwind CSS
+## 🛠️ Tech Stack
 
-## <a name="features">🔋 Features</a>
+### Frontend
+- **Next.js 14** - React framework with App Router
+- **TypeScript** - Type-safe development
+- **Tailwind CSS** - Utility-first CSS framework
+- **shadcn/ui** - Beautiful UI components
 
+### Backend & Services
+- **Clerk** - Authentication & user management
+- **Stream.io** - Video conferencing infrastructure
+- **Deepgram** - Real-time speech-to-text with diarization
+- **Google Gemini AI** - Intelligent Q&A responses (optional)
+- **MongoDB** - Database for meeting data
 
-👉 **Authentication**: Implements authentication and authorization features using Clerk, allowing users to securely log in via social sign-on or traditional email and password methods, while ensuring appropriate access levels and permissions within the platform.
+### Key Libraries
+- `@stream-io/video-react-sdk` - Video SDK
+- `@google/generative-ai` - Gemini AI integration
+- `@clerk/nextjs` - Authentication
 
-👉 **New Meeting**: Quickly start a new meeting, configuring camera and microphone settings before joining.
+## 🚀 Getting Started
 
-👉 **Meeting Controls**: Participants have full control over meeting aspects, including recording, emoji reactions, screen sharing, muting/unmuting, sound adjustments, grid layout, participant list view, and individual participant management (pinning, muting, unmuting, blocking, allowing video share).
+### Prerequisites
 
-👉 **Exit Meeting**: Participants can leave a meeting, or creators can end it for all attendees.
+Make sure you have the following installed:
 
-👉 **Schedule Future Meetings**: Input meeting details (date, time) to schedule future meetings, accessible on the 'Upcoming Meetings' page for sharing the link or immediate start.
-
-👉 **Past Meetings List**: Access a list of previously held meetings, including details and metadata.
-
-👉 **View Recorded Meetings**: Access recordings of past meetings for review or reference.
-
-👉 **Personal Room**: Users have a personal room with a unique meeting link for instant meetings, shareable with others.
-
-👉 **Join Meetings via Link**: Easily join meetings created by others by providing a link.
-
-👉 **Secure Real-time Functionality**: All interactions within the platform are secure and occur in real-time, maintaining user privacy and data integrity.
-
-👉 **Responsive Design**: Follows responsive design principles to ensure optimal user experience across devices, adapting seamlessly to different screen sizes and resolutions.
-
-and many more, including code architecture and reusability. 
-
-## <a name="quick-start">🤸 Quick Start</a>
-
-Follow these steps to set up the project locally on your machine.
-
-**Prerequisites**
-
-Make sure you have the following installed on your machine:
-
+- [Node.js](https://nodejs.org/en) (v18 or higher)
+- [npm](https://www.npmjs.com/) or [yarn](https://yarnpkg.com/)
 - [Git](https://git-scm.com/)
-- [Node.js](https://nodejs.org/en)
-- [npm](https://www.npmjs.com/) (Node Package Manager)
 
-**Cloning the Repository**
+### Installation
+
+1. **Clone the repository**
 
 ```bash
-git clone https://github.com/adrianhajdin/zoom-clone.git
-cd zoom-clone
+git clone https://github.com/prince41773/MeetingInsight.git
+cd MeetingInsight
 ```
 
-**Installation**
-
-Install the project dependencies using npm:
+2. **Install dependencies**
 
 ```bash
 npm install
 ```
 
-**Set Up Environment Variables**
+3. **Set up environment variables** (see [Environment Variables](#environment-variables))
 
-Create a new file named `.env` in the root of your project and add the following content:
-
-```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
-
-NEXT_PUBLIC_STREAM_API_KEY=
-STREAM_SECRET_KEY=
-```
-
-Replace the placeholder values with your actual Clerk & getstream credentials. You can obtain these credentials by signing up on the [Clerk website](https://clerk.com/) and [getstream website](https://getstream.io/)
-
-**Running the Project**
+4. **Run the development server**
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser to view the project.
+5. **Open your browser**
 
-## <a name="snippets">🕸️ Snippets</a>
+Navigate to [http://localhost:3000](http://localhost:3000)
 
-<details>
-<summary><code>app/globals.css</code></summary>
+## 🔐 Environment Variables
 
-```css
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+Create a `.env.local` file in the root directory with the following variables:
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
+```env
+# Clerk Authentication
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=your_clerk_publishable_key
+CLERK_SECRET_KEY=your_clerk_secret_key
+NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
+NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
 
-/* ======== stream css overrides ======== */
-.str-video__call-stats {
-  max-width: 500px;
-  position: relative;
-}
+# Stream.io Video
+NEXT_PUBLIC_STREAM_API_KEY=your_stream_api_key
+STREAM_SECRET_KEY=your_stream_secret_key
 
-.str-video__speaker-layout__wrapper {
-  max-height: 700px;
-}
+# Deepgram Transcription
+NEXT_PUBLIC_DEEPGRAM_API_KEY=your_deepgram_api_key
 
-.str-video__participant-details {
-  color: white;
-}
+# Google Gemini AI (Optional - for enhanced Q&A)
+GEMINI_API_KEY=your_gemini_api_key
+# OR
+NEXT_PUBLIC_GEMINI_API_KEY=your_gemini_api_key
 
-.str-video__menu-container {
-  color: white;
-}
+# MongoDB (Optional - for storing meeting data)
+MONGODB_URI=your_mongodb_connection_string
 
-.str-video__notification {
-  color: white;
-}
-
-.str-video__participant-list {
-  background-color: #1c1f2e;
-  padding: 10px;
-  border-radius: 10px;
-  color: white;
-  height: 100%;
-}
-
-.str-video__call-controls__button {
-  height: 40px;
-}
-
-.glassmorphism {
-  background: rgba(255, 255, 255, 0.25);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-}
-.glassmorphism2 {
-  background: rgba(18, 17, 17, 0.25);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-/* ==== clerk class override ===== */
-
-.cl-userButtonPopoverActionButtonIcon {
-  color: white;
-}
-
-.cl-logoBox {
-  height: 40px;
-}
-.cl-dividerLine {
-  background: #252a41;
-  height: 2px;
-}
-
-.cl-socialButtonsIconButton {
-  border: 3px solid #565761;
-}
-
-.cl-internal-wkkub3 {
-  color: white;
-}
-.cl-userButtonPopoverActionButton {
-  color: white;
-}
-
-/* =============================== */
-
-@layer utilities {
-  .flex-center {
-    @apply flex justify-center items-center;
-  }
-
-  .flex-between {
-    @apply flex justify-between items-center;
-  }
-}
-
-/* animation */
-
-.show-block {
-  width: 100%;
-  max-width: 350px;
-  display: block;
-  animation: show 0.7s forwards linear;
-}
-
-@keyframes show {
-  0% {
-    animation-timing-function: ease-in;
-    width: 0%;
-  }
-
-  100% {
-    animation-timing-function: ease-in;
-    width: 100%;
-  }
-}
+# App URLs
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+NEXT_PUBLIC_BASE_URL=http://localhost:3000
 ```
 
-</details>
+### Getting API Keys
 
-<details>
-<summary><code>tailwind.config.ts</code></summary>
+- **Clerk**: Sign up at [clerk.com](https://clerk.com/)
+- **Stream.io**: Get your keys from [getstream.io](https://getstream.io/)
+- **Deepgram**: Sign up at [deepgram.com](https://deepgram.com/) (Free tier: 200 hours/month)
+- **Gemini AI**: Get your API key from [Google AI Studio](https://makersuite.google.com/app/apikey) (Optional)
 
-```typescript
-import type { Config } from 'tailwindcss';
+## 📁 Project Structure
 
-const config = {
-  darkMode: ['class'],
-  content: [
-    './pages/**/*.{ts,tsx}',
-    './components/**/*.{ts,tsx}',
-    './app/**/*.{ts,tsx}',
-    './src/**/*.{ts,tsx}',
-  ],
-  prefix: '',
-  theme: {
-    container: {
-      center: true,
-      padding: '2rem',
-      screens: {
-        '2xl': '1400px',
-      },
-    },
-    extend: {
-      colors: {
-        dark: {
-          1: '#1C1F2E',
-          2: '#161925',
-          3: '#252A41',
-          4: '#1E2757',
-        },
-        blue: {
-          1: '#0E78F9',
-        },
-        sky: {
-          1: '#C9DDFF',
-          2: '#ECF0FF',
-          3: '#F5FCFF',
-        },
-        orange: {
-          1: '#FF742E',
-        },
-        purple: {
-          1: '#830EF9',
-        },
-        yellow: {
-          1: '#F9A90E',
-        },
-      },
-      keyframes: {
-        'accordion-down': {
-          from: { height: '0' },
-          to: { height: 'var(--radix-accordion-content-height)' },
-        },
-        'accordion-up': {
-          from: { height: 'var(--radix-accordion-content-height)' },
-          to: { height: '0' },
-        },
-      },
-      animation: {
-        'accordion-down': 'accordion-down 0.2s ease-out',
-        'accordion-up': 'accordion-up 0.2s ease-out',
-      },
-      backgroundImage: {
-        hero: "url('/images/hero-background.png')",
-      },
-    },
-  },
-  plugins: [require('tailwindcss-animate')],
-} satisfies Config;
-
-export default config;
+```
+MeetingInsight/
+├── app/                          # Next.js App Router
+│   ├── (auth)/                   # Authentication pages
+│   ├── (root)/                   # Main application pages
+│   │   ├── meeting/[id]/         # Meeting room page
+│   │   ├── upcoming/             # Upcoming meetings
+│   │   ├── previous/             # Past meetings
+│   │   └── recordings/           # Meeting recordings
+│   └── api/                      # API routes
+│       ├── deepgram-token/       # Deepgram API key endpoint
+│       └── meeting-qa/           # Q&A chatbot endpoint
+├── components/                   # React components
+│   ├── ui/                       # shadcn/ui components
+│   ├── MeetingRoom.tsx           # Main meeting room component
+│   ├── TranscriptionPanel.tsx   # Transcription UI
+│   └── QnAChatbot.tsx           # Q&A chatbot component
+├── hooks/                        # Custom React hooks
+│   ├── useDeepgramTranscription.ts  # Transcription hook
+│   └── useAssemblyAITranscription.ts # Alternative transcription
+├── lib/                          # Utility libraries
+│   ├── localTranscriptStorageClient.ts  # Transcript management
+│   ├── deepgram-transcription.ts       # Deepgram service
+│   └── utils.ts                 # Helper functions
+└── public/                       # Static assets
 ```
 
-</details>
+## 🎯 Features in Detail
 
-<details>
-<summary><code>components/MeetingCard.tsx</code></summary>
+### Real-time Transcription
 
-```typescript
-"use client";
+- **Multi-speaker Support**: Automatically identifies and labels different speakers
+- **Mixed Audio Capture**: Captures audio from local microphone + remote participants
+- **Live Updates**: See transcriptions appear in real-time
+- **Speaker Attribution**: Know exactly who said what
 
-import Image from "next/image";
+### Business Intelligence
 
-import { cn } from "@/lib/utils";
-import { Button } from "./ui/button";
-import { avatarImages } from "@/constants";
-import { useToast } from "./ui/use-toast";
+The platform automatically extracts:
 
-interface MeetingCardProps {
-  title: string;
-  date: string;
-  icon: string;
-  isPreviousMeeting?: boolean;
-  buttonIcon1?: string;
-  buttonText?: string;
-  handleClick: () => void;
-  link: string;
-}
+- **Problems & Issues**: Identifies challenges and concerns mentioned
+- **Pain Points**: Detects frustrations and inefficiencies
+- **Expectations**: Captures needs and wants expressed
+- **Productivity Blockers**: Finds bottlenecks and delays
+- **Decisions**: Tracks explicit decisions made
+- **Action Items**: Extracts tasks with automatic assignment detection
 
-const MeetingCard = ({
-  icon,
-  title,
-  date,
-  isPreviousMeeting,
-  buttonIcon1,
-  handleClick,
-  link,
-  buttonText,
-}: MeetingCardProps) => {
-  const { toast } = useToast();
+### Intelligent Q&A
 
-  return (
-    <section className="flex min-h-[258px] w-full flex-col justify-between rounded-[14px] bg-dark-1 px-5 py-8 xl:max-w-[568px]">
-      <article className="flex flex-col gap-5">
-        <Image src={icon} alt="upcoming" width={28} height={28} />
-        <div className="flex justify-between">
-          <div className="flex flex-col gap-2">
-            <h1 className="text-2xl font-bold">{title}</h1>
-            <p className="text-base font-normal">{date}</p>
-          </div>
-        </div>
-      </article>
-      <article className={cn("flex justify-center relative", {})}>
-        <div className="relative flex w-full max-sm:hidden">
-          {avatarImages.map((img, index) => (
-            <Image
-              key={index}
-              src={img}
-              alt="attendees"
-              width={40}
-              height={40}
-              className={cn("rounded-full", { absolute: index > 0 })}
-              style={{ top: 0, left: index * 28 }}
-            />
-          ))}
-          <div className="flex-center absolute left-[136px] size-10 rounded-full border-[5px] border-dark-3 bg-dark-4">
-            +5
-          </div>
-        </div>
-        {!isPreviousMeeting && (
-          <div className="flex gap-2">
-            <Button onClick={handleClick} className="rounded bg-blue-1 px-6">
-              {buttonIcon1 && (
-                <Image src={buttonIcon1} alt="feature" width={20} height={20} />
-              )}
-              &nbsp; {buttonText}
-            </Button>
-            <Button
-              onClick={() => {
-                navigator.clipboard.writeText(link);
-                toast({
-                  title: "Link Copied",
-                });
-              }}
-              className="bg-dark-4 px-6"
-            >
-              <Image
-                src="/icons/copy.svg"
-                alt="feature"
-                width={20}
-                height={20}
-              />
-              &nbsp; Copy Link
-            </Button>
-          </div>
-        )}
-      </article>
-    </section>
-  );
-};
+- **Mid-meeting Questions**: Ask about what's been discussed anytime
+- **Context-aware Answers**: AI-powered responses based on transcript
+- **Natural Language**: Ask questions in conversational way
+- **Fallback System**: Works even without Gemini API
 
-export default MeetingCard;
-```
+### Transcript Export
 
-</details>
+Generate comprehensive meeting reports including:
 
-## <a name="links">🔗 Links</a>
+- Clean transcript with timestamps
+- Speaker-by-speaker analysis
+- Business insights summary
+- Questions asked
+- Action items
+- Key takeaways
 
-Public assets used in the project can be found [here](https://drive.google.com/file/d/1ofTpWii_sCIdJ14uQ431xWVXpYgjtQ8Q/view?usp=sharing)
+## 🤝 Contributing
 
-## <a name="more">🚀 More</a>
+Contributions are welcome! Please feel free to submit a Pull Request.
 
-**Advance your skills with Next.js Pro Course**
+1. Fork the repository
+2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
+3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
+4. Push to the branch (`git push origin feature/AmazingFeature`)
+5. Open a Pull Request
 
-Enjoyed creating this project? Dive deeper into our PRO courses for a richer learning experience. They're packed with detailed explanations, cool features, and exercises to boost your skills. Give it a go!
+## 📝 License
 
-<a href="https://www.jsmastery.pro/ultimate-next-course" target="_blank">
-<img src="https://i.ibb.co/804sPK6/Image-720.png" alt="Project Banner">
-</a>
+This project is licensed under the MIT License - see the LICENSE file for details.
+
+## 👤 Author
+
+**Prince Raiyani**
+
+- GitHub: [@prince41773](https://github.com/prince41773)
+- Portfolio: [prince41773.github.io/Portfolio/](https://prince41773.github.io/Portfolio/)
+- LinkedIn: [prince-raiyani](https://www.linkedin.com/in/prince-raiyani-695a36250)
+
+## 🙏 Acknowledgments
+
+- Built with [Next.js](https://nextjs.org/)
+- Video infrastructure by [Stream.io](https://getstream.io/)
+- Speech recognition by [Deepgram](https://deepgram.com/)
+- AI capabilities by [Google Gemini](https://deepmind.google/technologies/gemini/)
+
+---
+
+<div align="center">
+  <p>Made with ❤️ by Prince Raiyani</p>
+  <p>⭐ Star this repo if you find it helpful!</p>
+</div>

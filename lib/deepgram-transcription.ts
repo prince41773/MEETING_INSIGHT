@@ -77,8 +77,23 @@ export class DeepgramTranscriptionService {
               const isFinal = data.is_final || false;
               
               if (transcript && transcript.trim()) {
-                // Get speaker label from words (Deepgram provides speaker labels)
-                const speakerLabel = words.length > 0 ? words[0].speaker : undefined;
+                // Get speaker label - Deepgram provides it in different places
+                // Check multiple possible locations for speaker label
+                let speakerLabel: number | undefined = undefined;
+                
+                // Try to get from words first
+                if (words.length > 0) {
+                  // Deepgram speaker can be in words[0].speaker or as a number
+                  const firstWord = words[0] as any;
+                  if (firstWord.speaker !== undefined) {
+                    speakerLabel = typeof firstWord.speaker === 'number' ? firstWord.speaker : parseInt(firstWord.speaker);
+                  }
+                }
+                
+                // Also check channel level speaker
+                if (speakerLabel === undefined && (channel as any).speaker !== undefined) {
+                  speakerLabel = typeof (channel as any).speaker === 'number' ? (channel as any).speaker : parseInt((channel as any).speaker);
+                }
                 
                 // Calculate timing
                 const start = words.length > 0 ? words[0].start * 1000 : Date.now();
@@ -90,7 +105,9 @@ export class DeepgramTranscriptionService {
                   isFinal,
                   speakerLabel,
                   confidence,
-                  wordCount: words.length
+                  wordCount: words.length,
+                  firstWord: words[0] ? JSON.stringify(words[0]) : 'none',
+                  channelData: JSON.stringify(channel).substring(0, 200)
                 });
 
                 const result: TranscriptionResult = {

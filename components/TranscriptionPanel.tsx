@@ -5,6 +5,7 @@ import { Mic, MicOff, Trash2, FileText, Download } from 'lucide-react';
 import { useDeepgramTranscription } from '@/hooks/useDeepgramTranscription';
 import { useParams } from 'next/navigation';
 import localTranscriptStorageClient from '@/lib/localTranscriptStorageClient';
+import QnAChatbot from './QnAChatbot';
 
 interface TranscriptionPanelProps {
   isOpen: boolean;
@@ -183,6 +184,9 @@ const TranscriptionPanel = ({ isOpen, onToggle }: TranscriptionPanelProps) => {
           )}
         </div>
       </div>
+      
+      {/* QnA Chatbot */}
+      <QnAChatbot meetingId={meetingId || ''} />
     </div>
   );
 };

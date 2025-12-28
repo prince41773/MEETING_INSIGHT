@@ -1,7 +1,19 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useUser } from '@clerk/nextjs';
 import { useCall, useCallStateHooks } from '@stream-io/video-react-sdk';
-import DeepgramTranscriptionService, { TranscriptionResult } from '@/lib/deepgram-transcription';
+
+interface TranscriptionResult {
+  text: string;
+  confidence: number;
+  start: number;
+  end: number;
+  isFinal: boolean;
+  speakerId?: string;
+  speakerName?: string;
+  timestamp?: Date;
+}
+
+// Import local storage utility
 import localTranscriptStorageClient from '@/lib/localTranscriptStorageClient';
 
 export const useDeepgramTranscription = (meetingId: string) => {
@@ -16,7 +28,6 @@ export const useDeepgramTranscription = (meetingId: string) => {
   const [error, setError] = useState<string | null>(null);
   const [savedTranscriptPath, setSavedTranscriptPath] = useState<string | null>(null);
 
-  const serviceRef = useRef<DeepgramTranscriptionService | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -25,26 +36,18 @@ export const useDeepgramTranscription = (meetingId: string) => {
   const mixBusRef = useRef<GainNode | null>(null);
   const remoteSourcesRef = useRef<Map<string, MediaStreamAudioSourceNode>>(new Map());
   const rescanTimerRef = useRef<NodeJS.Timeout | null>(null);
-  
-  // Speaker mapping: Deepgram speaker labels -> participant info (same as AssemblyAI)
-  const speakerMapRef = useRef<Map<number, { id: string; name: string }>>(new Map());
-  const participantsRef = useRef(participants);
-  const localParticipantRef = useRef(localParticipant);
   const speakerDetectionTimerRef = useRef<NodeJS.Timeout | null>(null);
   const currentSpeakerRef = useRef<{ id: string; name: string } | null>(null);
-  // Use same format as AssemblyAI: track active speaker IDs at each timestamp
+  const diarizationMapRef = useRef<Map<string, { id: string; name: string }>>(new Map());
   type SpeakingSample = { ts: number; active: string[] };
   const speakingHistoryRef = useRef<SpeakingSample[]>([]);
+  // Keep latest participant states to avoid stale closures inside timers/WS handlers
+  const participantsRef = useRef(participants);
+  const localParticipantRef = useRef(localParticipant);
+  useEffect(() => { participantsRef.current = participants; }, [participants]);
+  useEffect(() => { localParticipantRef.current = localParticipant; }, [localParticipant]);
 
-  useEffect(() => { 
-    participantsRef.current = participants; 
-  }, [participants]);
-  
-  useEffect(() => { 
-    localParticipantRef.current = localParticipant; 
-  }, [localParticipant]);
-
-  // Detect current speaker using Stream participant state (same as AssemblyAI)
+  // Detect current speaker using Stream participant state
   const detectCurrentSpeaker = useCallback(() => {
     const parts = participantsRef.current || [];
     const local = localParticipantRef.current;
@@ -70,86 +73,7 @@ export const useDeepgramTranscription = (meetingId: string) => {
     }
   }, [user]);
 
-
-  // Map Deepgram speaker labels to actual participants (EXACT SAME LOGIC AS ASSEMBLYAI)
-  const mapSpeakerLabel = useCallback((speakerLabel: number | undefined, transcriptTimestamp: number, words?: Array<{ start?: number; end?: number }>): { id: string; name: string } => {
-    // Resolve speaker using diarization + speaking history (same as AssemblyAI)
-    let resolved: { id: string; name: string } | null = null;
-    
-    if (speakerLabel !== undefined) {
-      // Check if we already mapped this speaker label
-      resolved = speakerMapRef.current.get(speakerLabel) || null;
-    }
-
-    // If still unknown, infer from speaking history over the turn time window (SAME AS ASSEMBLYAI)
-    if (!resolved) {
-      // Estimate time window from words if available; else last 2s
-      let startTs = Date.now() - 2000;
-      let endTs = Date.now();
-      
-      try {
-        if (words && words.length > 0) {
-          const first = words.find(w => typeof w.start === 'number');
-          const last = [...words].reverse().find(w => typeof w.end === 'number');
-          if (first?.start != null && last?.end != null) {
-            // Deepgram times are in seconds, convert to ms
-            const now = Date.now();
-            endTs = now;
-            startTs = now - Math.max(500, Math.min(5000, (last.end * 1000 - first.start * 1000)));
-          }
-        }
-      } catch {}
-
-      // Count which participant was speaking most during this time window (SAME AS ASSEMBLYAI)
-      const windowSamples = speakingHistoryRef.current.filter(s => s.ts >= startTs && s.ts <= endTs);
-      const counts = new Map<string, number>();
-      windowSamples.forEach(s => s.active.forEach(id => counts.set(id, (counts.get(id) || 0) + 1)));
-      
-      let topId: string | null = null;
-      let topCount = 0;
-      counts.forEach((c, id) => { 
-        if (c > topCount) { 
-          topCount = c; 
-          topId = id; 
-        } 
-      });
-
-      if (topId) {
-        // Resolve name by matching participants/local (SAME AS ASSEMBLYAI)
-        const parts = participantsRef.current || [];
-        const local = localParticipantRef.current;
-        let name = parts.find(p => p.userId === topId)?.name || '';
-        if (!name && local && local.userId === topId) {
-          name = local.name || user?.fullName || 'Host';
-        }
-        const fallbackName = name || (speakerLabel !== undefined ? `Speaker ${speakerLabel}` : 'Speaker').trim() || 'Speaker';
-        resolved = { id: topId, name: fallbackName };
-        
-        if (speakerLabel !== undefined) {
-          speakerMapRef.current.set(speakerLabel, resolved);
-          console.log('🔗 Inferred mapping', speakerLabel, '→', resolved.name, '(history-based)');
-        }
-      }
-    }
-    
-    if (!resolved) {
-      // Fallback to current speaker or anonymous label (SAME AS ASSEMBLYAI)
-      const cur = currentSpeakerRef.current || {
-        id: (localParticipantRef.current?.userId) || user?.id || 'user-1',
-        name: (localParticipantRef.current?.name) || user?.fullName || (speakerLabel !== undefined ? `Speaker ${speakerLabel}` : 'Speaker'),
-      };
-      resolved = cur;
-      
-      if (speakerLabel !== undefined && !speakerMapRef.current.has(speakerLabel)) {
-        speakerMapRef.current.set(speakerLabel, resolved);
-        console.log('🔗 Fallback mapping', speakerLabel, '→', resolved.name);
-      }
-    }
-    
-    return resolved;
-  }, [user]);
-
-  // Helper: attach a MediaStream to graph
+  // Helper: attach a MediaStream to graph, dedup by track id
   const attachStreamToGraph = useCallback((stream: MediaStream, label: string) => {
     if (!audioContextRef.current || !mixBusRef.current) return;
     const tracks = stream.getAudioTracks();
@@ -173,11 +97,14 @@ export const useDeepgramTranscription = (meetingId: string) => {
   // Scan DOM for Stream Video SDK media elements and attach their audio
   const scanAndAttachRemoteAudio = useCallback(() => {
     try {
+      // Stream Video SDK mounts media inside elements with class containing 'str-video'
       const container = document.querySelector('[class*="str-video"]') || document.body;
       const mediaEls = Array.from(container.querySelectorAll('video, audio')) as (HTMLVideoElement | HTMLAudioElement)[];
       mediaEls.forEach((el, idx) => {
+        // Skip elements without audio
         let mediaStream: MediaStream | null = null;
         try {
+          // captureStream works for <video> and many <audio> in Chromium
           const anyEl: any = el as any;
           if (typeof anyEl.captureStream === 'function') {
             mediaStream = anyEl.captureStream();
@@ -191,97 +118,75 @@ export const useDeepgramTranscription = (meetingId: string) => {
     }
   }, [attachStreamToGraph]);
 
-  // Setup audio capture by mixing mic + remote elements
+  // Setup audio capture by mixing mic + remote elements (no screen share)
   const setupAudioCapture = useCallback(async () => {
-    console.log('🎤 Deepgram: Setting up audio capture...');
+    console.log('🎤 Setting up audio capture...');
+    // Create the audio graph
+    const audioContext = new AudioContext({ sampleRate: 16000 });
+    audioContextRef.current = audioContext;
+
+    await audioContext.audioWorklet.addModule('/audio-processor.js');
+    const workletNode = new AudioWorkletNode(audioContext, 'audio-processor');
+    audioWorkletNodeRef.current = workletNode;
+
+    // Mix bus collects all sources (mic + remotes)
+    const mixBus = audioContext.createGain();
+    mixBus.gain.value = 1.0;
+    mixBusRef.current = mixBus;
+    mixBus.connect(workletNode);
+
+    // Mute output but keep graph running
+    const sink = audioContext.createGain();
+    sink.gain.value = 0;
+    workletNode.connect(sink);
+    sink.connect(audioContext.destination);
+
+    // 1) Attach local microphone (so your voice is included)
     try {
-      const audioContext = new AudioContext({ sampleRate: 16000 });
-      audioContextRef.current = audioContext;
-      console.log('✅ Deepgram: AudioContext created, sample rate:', audioContext.sampleRate);
-
-      console.log('📦 Deepgram: Loading audio worklet module...');
-      await audioContext.audioWorklet.addModule('/audio-processor.js');
-      console.log('✅ Deepgram: Audio worklet module loaded');
-      
-      const workletNode = new AudioWorkletNode(audioContext, 'audio-processor');
-      audioWorkletNodeRef.current = workletNode;
-      console.log('✅ Deepgram: AudioWorkletNode created');
-
-      // Mix bus collects all sources (mic + remotes)
-      const mixBus = audioContext.createGain();
-      mixBus.gain.value = 1.0;
-      mixBusRef.current = mixBus;
-      mixBus.connect(workletNode);
-
-      // Mute output but keep graph running
-      const sink = audioContext.createGain();
-      sink.gain.value = 0;
-      workletNode.connect(sink);
-      sink.connect(audioContext.destination);
-
-      // 1) Attach local microphone
-      try {
-        console.log('🎙️ Deepgram: Requesting microphone access...');
-        const mic = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        streamRef.current = mic;
-        console.log('✅ Deepgram: Microphone access granted');
-        console.log('🎙️ Deepgram: Audio tracks:', mic.getAudioTracks().length);
-        
-        const micSrc = audioContext.createMediaStreamSource(mic);
-        sourceRef.current = micSrc;
-        micSrc.connect(mixBus);
-        console.log('✅ Deepgram: Local microphone attached to mix bus');
-      } catch (micErr) {
-        console.error('❌ Deepgram: Microphone not available:', micErr);
-        throw micErr;
-      }
-
-      // 2) Attach remote participant audio
-      console.log('🔍 Deepgram: Scanning for remote audio sources...');
-      scanAndAttachRemoteAudio();
-      console.log('✅ Deepgram: Initial remote audio scan complete');
-      
-      if (rescanTimerRef.current) clearInterval(rescanTimerRef.current);
-      rescanTimerRef.current = setInterval(() => {
-        console.log('🔍 Deepgram: Rescanning for remote audio...');
-        scanAndAttachRemoteAudio();
-      }, 1500);
-      console.log('✅ Deepgram: Remote audio rescan timer set (every 1.5s)');
-
-      try {
-        console.log('▶️ Deepgram: Resuming audio context...');
-        await audioContext.resume();
-        console.log('✅ Deepgram: Audio context resumed, state:', audioContext.state);
-      } catch (error) {
-        console.error('❌ Deepgram: Could not resume audio context:', error);
-        throw error;
-      }
-      console.log('✅ Deepgram: Audio mixing setup complete');
-    } catch (error) {
-      console.error('❌ Deepgram: Audio capture setup failed:', error);
-      throw error;
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      streamRef.current = mic;
+      const micSrc = audioContext.createMediaStreamSource(mic);
+      sourceRef.current = micSrc;
+      micSrc.connect(mixBus);
+      console.log('🎙️ Mic attached');
+    } catch (micErr) {
+      console.warn('Mic not available:', micErr);
     }
-  }, [scanAndAttachRemoteAudio]);
+
+    // 2) Attach remote participant audio by capturing SDK-rendered media elements
+    scanAndAttachRemoteAudio();
+    // Re-scan periodically to catch joins/leaves
+    if (rescanTimerRef.current) clearInterval(rescanTimerRef.current);
+    rescanTimerRef.current = setInterval(scanAndAttachRemoteAudio, 1500);
+
+    try {
+      await audioContext.resume();
+    } catch (error) {
+      console.warn('Could not resume audio context:', error);
+    }
+    console.log('✅ Audio mixing setup complete');
+  }, []);
 
   // Start transcription
   const startTranscription = useCallback(async () => {
     if (!user || !meetingId) return;
 
-      console.log('🚀 Deepgram: Starting transcription setup...');
-      
-      // Get Deepgram API key from environment (client-side)
-      const apiKey = process.env.NEXT_PUBLIC_DEEPGRAM_API_KEY;
-      console.log('🔑 Deepgram: API key from env?', !!apiKey);
-      console.log('🔑 Deepgram: API key length:', apiKey ? apiKey.length : 0);
+    // Force cleanup any existing connections first
+    console.log('🧹 Cleaning up any existing connections...');
+    stopTranscription();
+    
+    // Small delay to ensure cleanup is complete
+    await new Promise(resolve => setTimeout(resolve, 500));
 
     try {
       setIsTranscribing(true);
       setError(null);
-
-      // Get all participants
+      
+      // Get all participants with proper display names
       const getAllParticipants = () => {
         const allParticipants = [];
         
+        // Add local participant
         if (localParticipant) {
           const localName = localParticipant.name || 
                            localParticipant.userId?.split('@')[0] || 
@@ -294,6 +199,7 @@ export const useDeepgramTranscription = (meetingId: string) => {
           });
         }
         
+        // Add remote participants
         participants.forEach(participant => {
           if (participant.userId !== localParticipant?.userId) {
             const participantName = participant.name || 
@@ -314,222 +220,326 @@ export const useDeepgramTranscription = (meetingId: string) => {
       const allParticipants = getAllParticipants();
       const participantNames = allParticipants.map(p => p.name);
 
-      // Start local transcript storage session
+      // Start local transcript storage session with enhanced details
       localTranscriptStorageClient.startMeeting(meetingId, {
         title: `Meeting ${meetingId}`,
         startTime: new Date(),
         participants: participantNames,
-        industry: 'manufacturing',
+        industry: 'manufacturing', // Can be made configurable
         meetingType: 'sales',
         attendees: allParticipants,
         language: 'English',
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
       });
 
-      // Get Deepgram API key from server (or use env directly)
-      let deepgramApiKey = apiKey;
-      console.log('🔑 Deepgram: Initial API key check:', {
-        hasApiKey: !!deepgramApiKey,
-        length: deepgramApiKey ? deepgramApiKey.length : 0
-      });
-      
-      if (!deepgramApiKey) {
-        console.log('🔑 Deepgram: No API key in env, fetching from server...');
-        try {
-          const response = await fetch('/api/deepgram-token', { cache: 'no-store' });
-          console.log('🔑 Deepgram: Server response status:', response.status);
-          const data = await response.json();
-          console.log('🔑 Deepgram: Server response data:', { hasApiKey: !!data.apiKey });
-          if (data.apiKey) {
-            deepgramApiKey = data.apiKey;
-            console.log('✅ Deepgram: API key retrieved from server');
-          } else {
-            console.error('❌ Deepgram: No API key in server response');
-            throw new Error('Failed to get Deepgram API key from server');
-          }
-        } catch (fetchError) {
-          console.error('❌ Deepgram: Error fetching API key:', fetchError);
-          throw new Error('Could not retrieve Deepgram API key. Please check your configuration.');
-        }
-      } else {
-        console.log('✅ Deepgram: Using API key from environment');
-      }
-
-      // Setup audio capture (mixed: local mic + remote participants)
+      // Setup audio capture
       try {
-        console.log('🎤 Deepgram: Setting up audio capture...');
         await setupAudioCapture();
-        console.log('✅ Deepgram: Audio capture setup complete');
+        console.log('🎤 Audio capture setup complete');
       } catch (error) {
-        console.error('❌ Deepgram: Audio capture setup failed:', error);
+        console.error('❌ Audio capture setup failed:', error);
         throw error;
       }
 
-      // Initialize Deepgram service
-      if (!deepgramApiKey) {
-        throw new Error('Deepgram API key is required but not found');
-      }
+      // Get Deepgram API key (no-cache to avoid stale keys)
+      const response = await fetch('/api/deepgram-token', { cache: 'no-store' });
+      const data = await response.json();
       
-      console.log('🔧 Deepgram: Initializing service with API key...');
-      const deepgramService = new DeepgramTranscriptionService(deepgramApiKey);
-      serviceRef.current = deepgramService;
-
-      // Start speaker detection timer: sample Stream SDK's isSpeaking and build a small history buffer (SAME AS ASSEMBLYAI)
-      const sampleIntervalMs = 200;
-      if (speakerDetectionTimerRef.current) {
-        clearInterval(speakerDetectionTimerRef.current);
+      if (data.error || !data.apiKey) {
+        console.error('Deepgram API key error:', data.error);
+        throw new Error('Failed to get Deepgram API key');
       }
-      
-      speakerDetectionTimerRef.current = setInterval(() => {
-        detectCurrentSpeaker();
-        try {
-          const actives: string[] = [];
-          const parts = participantsRef.current || [];
-          const local = localParticipantRef.current;
-          parts.forEach(p => { if (p.isSpeaking) actives.push(p.userId); });
-          if (local?.isSpeaking && !actives.includes(local.userId)) {
-            actives.push(local.userId);
-          }
-          speakingHistoryRef.current.push({ ts: Date.now(), active: actives });
-          // Keep last 30s (SAME AS ASSEMBLYAI)
-          const cutoff = Date.now() - 30000;
-          while (speakingHistoryRef.current.length > 0 && speakingHistoryRef.current[0].ts < cutoff) {
-            speakingHistoryRef.current.shift();
-          }
-        } catch {}
-      }, sampleIntervalMs);
-      console.log('✅ Deepgram: Continuous speaker detection started (same as AssemblyAI)');
 
-      // Start Deepgram transcription
-      console.log('🎙️ Deepgram: Starting transcription service...');
-      deepgramService.startTranscription(
-        (result: TranscriptionResult) => {
-          // Map Deepgram speaker label to actual participant (SAME LOGIC AS ASSEMBLYAI)
-          // Get words from the result if available for time window calculation
-          const words = (result as any).words || [];
-          const transcriptTime = result.start || Date.now();
-          const speaker = mapSpeakerLabel(result.speakerLabel, transcriptTime, words);
-          
-          const transcriptWithSpeaker: TranscriptionResult = {
-            ...result,
-            speakerId: speaker.id,
-            speakerName: speaker.name,
-            timestamp: new Date(result.start)
-          };
-          
-          // Only store final results to avoid duplicates
-          if (result.isFinal && result.text.trim()) {
-            localTranscriptStorageClient.addTranscript(transcriptWithSpeaker);
-            setTranscripts(prev => {
-              // Remove any interim results with similar timing
-              const filtered = prev.filter(t => 
-                !t.isFinal || Math.abs((t.start || 0) - result.start) > 1000
-              );
-              return [...filtered, transcriptWithSpeaker];
-            });
-            
-            console.log('✅ Deepgram transcript received:', { 
-              text: result.text, 
-              speakerId: speaker.id, 
-              speakerName: speaker.name,
-              speakerLabel: result.speakerLabel
-            });
-          } else if (!result.isFinal) {
-            // Show interim results
-            setTranscripts(prev => {
-              const filtered = prev.filter(t => 
-                t.isFinal || Math.abs((t.start || 0) - result.start) > 500
-              );
-              return [...filtered, transcriptWithSpeaker];
-            });
-          }
-        },
-        (err: Error) => {
-          console.error('Deepgram transcription error:', err);
-          setError(err.message);
+      // Debug: log masked key info (length only, not the key)
+      try { console.log('🔑 Retrieved Deepgram API key length:', data.apiKey.length); } catch (_) {}
+
+      // Connect to Deepgram WebSocket - using direct connection
+      const endpoint = `wss://api.deepgram.com/v1/listen?model=nova-2&language=en-US&punctuate=true&diarize=true&smart_format=true&interim_results=true&encoding=linear16&sample_rate=16000&channels=1`;
+      console.log('🔗 Connecting to Deepgram:', endpoint.substring(0, 50) + '...');
+      
+      const ws = new WebSocket(endpoint, ['token', data.apiKey]);
+      wsRef.current = ws;
+
+      // Connection timeout
+      const connectionTimeout = setTimeout(() => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          console.error('❌ WebSocket connection timeout');
+          ws.close();
+          setError('Connection timeout. Please try again.');
           setIsTranscribing(false);
         }
-      );
+      }, 10000); // 10 second timeout
 
-      // Setup audio streaming to Deepgram
-      if (audioWorkletNodeRef.current) {
-        console.log('🎤 Deepgram: Setting up audio worklet message handler...');
-        let audioChunkCount = 0;
-        let lastSentTime = Date.now();
-        
-        // Wait a bit for WebSocket to be fully ready
-        await new Promise(resolve => setTimeout(resolve, 500));
-        
-        audioWorkletNodeRef.current.port.onmessage = (event) => {
-          try {
-            audioChunkCount++;
-            const now = Date.now();
-            
-            // Check if service is connected before sending
-            if (deepgramService.isConnectedToService()) {
-              const audioBuffer = event.data.audio_data;
-              deepgramService.sendAudio(audioBuffer);
-              lastSentTime = now;
-              
-              // Log every 100 chunks to show it's working
-              if (audioChunkCount % 100 === 0) {
-                console.log('🎤 Deepgram: Sent', audioChunkCount, 'audio chunks');
+      ws.onopen = () => {
+        console.log('🔓 Deepgram WebSocket connected!');
+        clearTimeout(connectionTimeout); // Clear connection timeout
+
+        // Send a small silence chunk to prime the connection
+        const silence = new Int16Array(1600).fill(0); // 100ms of silence at 16kHz
+        ws.send(silence.buffer);
+
+        // Setup audio streaming to WebSocket
+        if (audioWorkletNodeRef.current) {
+          audioWorkletNodeRef.current.port.onmessage = (event) => {
+            try {
+              if (ws.readyState === WebSocket.OPEN) {
+                // Send the audio buffer as binary (correct format for Deepgram)
+                const audioBuffer = event.data.audio_data;
+                ws.send(audioBuffer);
               }
-            } else {
-              // Only log occasionally to avoid spam
-              if (now - lastSentTime > 2000) {
-                console.warn('⚠️ Deepgram: Audio chunks received but service not connected. Chunks:', audioChunkCount);
-                console.warn('⚠️ Deepgram: WebSocket state:', {
-                  hasService: !!deepgramService,
-                  isConnected: deepgramService.isConnectedToService(),
-                  readyState: (deepgramService as any).ws?.readyState
+            } catch (sendErr) {
+              console.error('❌ Failed to send audio chunk:', sendErr);
+            }
+          };
+        }
+        
+        // Start speaker detection timer: sample Stream SDK's isSpeaking and build a small history buffer
+        const sampleIntervalMs = 200;
+        let sampleCount = 0;
+        speakerDetectionTimerRef.current = setInterval(() => {
+          detectCurrentSpeaker();
+          try {
+            const actives: string[] = [];
+            const parts = participantsRef.current || [];
+            const local = localParticipantRef.current;
+            parts.forEach(p => { if (p.isSpeaking) actives.push(p.userId); });
+            if (local?.isSpeaking && !actives.includes(local.userId)) {
+              actives.push(local.userId);
+            }
+            
+            // Log every 50 samples (every 10 seconds) to see what's being tracked
+            sampleCount++;
+            if (sampleCount % 50 === 0 && actives.length > 0) {
+              console.log('🎤 Speaker detection sample:', {
+                activeSpeakers: actives,
+                participants: parts.map(p => ({ id: p.userId, name: p.name, isSpeaking: p.isSpeaking })),
+                local: local ? { id: local.userId, name: local.name, isSpeaking: local.isSpeaking } : 'none',
+                historyLength: speakingHistoryRef.current.length
+              });
+            }
+            
+            speakingHistoryRef.current.push({ ts: Date.now(), active: actives });
+            // Keep last 30s
+            const cutoff = Date.now() - 30000;
+            while (speakingHistoryRef.current.length > 0 && speakingHistoryRef.current[0].ts < cutoff) {
+              speakingHistoryRef.current.shift();
+            }
+          } catch (err) {
+            console.error('Error in speaker detection timer:', err);
+          }
+        }, sampleIntervalMs);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          console.log('📨 Deepgram message:', msg);
+
+          // Deepgram sends Results messages with transcript data
+          if (msg.type === 'Results') {
+            const channel = msg.channel;
+            const alternatives = channel?.alternatives || [];
+            
+            if (alternatives.length > 0) {
+              const transcript = alternatives[0].transcript;
+              const words = alternatives[0].words || [];
+              const isFinal = msg.is_final || false;
+              
+              if (transcript && transcript.trim()) {
+                // Extract speaker label from Deepgram response
+                // Deepgram provides speaker labels in words[0].speaker or channel.speaker
+                let speakerLabelRaw = '';
+                if (words.length > 0 && (words[0] as any).speaker !== undefined) {
+                  speakerLabelRaw = String((words[0] as any).speaker);
+                } else if ((channel as any).speaker !== undefined) {
+                  speakerLabelRaw = String((channel as any).speaker);
+                }
+                const speakerLabel = speakerLabelRaw || '';
+
+                // DEBUG: Log raw Deepgram data
+                console.log('🔍 Deepgram raw data:', {
+                  hasWords: words.length > 0,
+                  firstWord: words[0] ? JSON.stringify(words[0]) : 'none',
+                  channelSpeaker: (channel as any).speaker,
+                  speakerLabel,
+                  speakingHistoryLength: speakingHistoryRef.current.length,
+                  currentParticipants: participantsRef.current.map(p => ({ id: p.userId, name: p.name, isSpeaking: p.isSpeaking })),
+                  localParticipant: localParticipantRef.current ? { id: localParticipantRef.current.userId, name: localParticipantRef.current.name, isSpeaking: localParticipantRef.current.isSpeaking } : 'none'
                 });
-                lastSentTime = now;
+
+                // Calculate timing (Deepgram times are in seconds, convert to ms)
+                const start = words.length > 0 ? (words[0].start || 0) * 1000 : Date.now();
+                const end = words.length > 0 ? (words[words.length - 1].end || 0) * 1000 : Date.now();
+
+                const result: TranscriptionResult = {
+                  text: transcript,
+                  confidence: alternatives[0].confidence || 0.8,
+                  start: start,
+                  end: end,
+                  isFinal: isFinal,
+                };
+
+                // ALWAYS use speaking history first (this is what AssemblyAI did successfully)
+                // Estimate time window from words if available; else last 2s
+                let startTs = Date.now() - 2000;
+                let endTs = Date.now();
+                try {
+                  if (words.length > 0) {
+                    const first = words.find((w: any) => typeof w.start === 'number');
+                    const last = [...words].reverse().find((w: any) => typeof w.end === 'number');
+                    if (first?.start != null && last?.end != null) {
+                      // Deepgram times are in seconds, convert to ms
+                      const now = Date.now();
+                      endTs = now;
+                      startTs = now - Math.max(500, Math.min(5000, (last.end * 1000 - first.start * 1000)));
+                    }
+                  }
+                } catch {}
+
+                const windowSamples = speakingHistoryRef.current.filter(s => s.ts >= startTs && s.ts <= endTs);
+                console.log('🔍 Speaking history window:', {
+                  startTs,
+                  endTs,
+                  windowSamplesCount: windowSamples.length,
+                  samples: windowSamples.map(s => ({ ts: s.ts, active: s.active }))
+                });
+
+                const counts = new Map<string, number>();
+                windowSamples.forEach(s => s.active.forEach(id => counts.set(id, (counts.get(id) || 0) + 1)));
+                console.log('🔍 Speaker counts:', Array.from(counts.entries()));
+                
+                let topId: string | null = null;
+                let topCount = 0;
+                counts.forEach((c, id) => { if (c > topCount) { topCount = c; topId = id; } });
+
+                // Resolve speaker using speaking history (PRIORITY) or diarization map
+                let resolved: { id: string; name: string } | null = null;
+                
+                if (topId && topCount > 0) {
+                  // Use speaking history result (this is what worked in AssemblyAI)
+                  const parts = participantsRef.current || [];
+                  const local = localParticipantRef.current;
+                  let name = parts.find(p => p.userId === topId)?.name || '';
+                  if (!name && local && local.userId === topId) {
+                    name = local.name || user?.fullName || 'Host';
+                  }
+                  const fallbackName = name || `Speaker ${speakerLabel || ''}`.trim() || 'Speaker';
+                  resolved = { id: topId, name: fallbackName };
+                  
+                  // If we have a speaker label, map it for future use
+                  if (speakerLabel) {
+                    diarizationMapRef.current.set(speakerLabel, resolved);
+                    console.log('✅ MAPPED (history-based):', speakerLabel, '→', resolved.name, '(count:', topCount, ')');
+                  } else {
+                    console.log('✅ RESOLVED (history-based):', resolved.name, '(count:', topCount, ', no Deepgram label)');
+                  }
+                } else if (speakerLabel) {
+                  // Fallback: check if we have a cached mapping for this Deepgram speaker label
+                  resolved = diarizationMapRef.current.get(speakerLabel) || null;
+                  if (resolved) {
+                    console.log('✅ Using cached mapping:', speakerLabel, '→', resolved.name);
+                  }
+                }
+
+                if (!resolved) {
+                  // Final fallback: use current speaker or local participant
+                  const parts = participantsRef.current || [];
+                  const local = localParticipantRef.current;
+                  
+                  // Check who is currently speaking RIGHT NOW
+                  const speakingNow = parts.find(p => p.isSpeaking) || (local?.isSpeaking ? local : null);
+                  
+                  if (speakingNow) {
+                    const name = speakingNow.name || speakingNow.userId?.split('@')[0] || 'Speaker';
+                    resolved = { id: speakingNow.userId, name: name };
+                    console.log('⚠️ Fallback to current speaker:', resolved.name);
+                  } else {
+                    const cur = currentSpeakerRef.current || {
+                      id: (local?.userId) || user?.id || 'user-1',
+                      name: (local?.name) || user?.fullName || (speakerLabel ? `Speaker ${speakerLabel}` : 'Speaker'),
+                    };
+                    resolved = cur;
+                    console.log('⚠️ Final fallback:', resolved.name);
+                  }
+                }
+                
+                const speakerId = resolved.id;
+                const speakerName = resolved.name;
+
+                const transcriptWithSpeaker = {
+                  ...result,
+                  speakerId,
+                  speakerName,
+                  timestamp: new Date(start)
+                };
+                
+                localTranscriptStorageClient.addTranscript(transcriptWithSpeaker);
+                
+                // Only show final transcripts in UI (less restrictive)
+                if (result.isFinal && result.text.trim().length > 0) {
+                  setTranscripts(prev => [...prev, transcriptWithSpeaker]);
+                }
+                
+                console.log('✅ FINAL Transcript:', { 
+                  text: result.text.substring(0, 50), 
+                  speakerId, 
+                  speakerName,
+                  speakerLabel: speakerLabel || 'none'
+                });
               }
             }
-          } catch (sendErr) {
-            console.error('❌ Deepgram: Failed to send audio chunk:', sendErr);
+          } else if (msg.type === 'Metadata') {
+            console.log('📊 Deepgram metadata:', msg);
+          } else if (msg.type === 'Error') {
+            console.error('❌ Deepgram error:', msg);
+            setError(msg.message || 'Deepgram API error');
           }
-        };
-        console.log('✅ Deepgram: Audio worklet handler set up');
-        
-        // Send a small silence chunk immediately to keep connection alive
-        setTimeout(() => {
-          if (deepgramService.isConnectedToService()) {
-            console.log('🎤 Deepgram: Sending initial audio to keep connection alive...');
-            // Send a small silence buffer (3200 bytes = 100ms at 16kHz)
-            const silence = new Int16Array(1600).buffer; // 100ms of silence
-            deepgramService.sendAudio(silence);
-          }
-        }, 100);
-      } else {
-        console.error('❌ Deepgram: Audio worklet node not available!');
-      }
+        } catch (error) {
+          console.error('❌ Error parsing message:', error);
+        }
+      };
 
-      console.log('✅ Deepgram transcription started with mixed audio capture');
+      ws.onerror = (err) => {
+        console.error('❌ WebSocket error:', err);
+        setError('WebSocket connection error: ' + (err && (err as any).message ? (err as any).message : String(err)));
+      };
+
+      ws.onclose = (ev) => {
+        clearTimeout(connectionTimeout); // Clear connection timeout
+        try {
+          const code = (ev as any)?.code ?? 'unknown';
+          const reason = (ev as any)?.reason ?? '';
+          console.log('🔌 WebSocket closed; code=', code, ' reason=', reason);
+          if (code !== 1000) setError(`WebSocket closed (code=${code}) ${reason}`);
+        } catch (closeErr) {
+          console.log('🔌 WebSocket closed (could not parse event)');
+        }
+        setIsTranscribing(false);
+      };
+
     } catch (err) {
       console.error('Failed to start transcription:', err);
       setError(err instanceof Error ? err.message : 'Failed to start transcription');
       setIsTranscribing(false);
     }
-  }, [user, meetingId, setupAudioCapture, mapSpeakerLabel, localParticipant, participants]);
+  }, [user, meetingId, setupAudioCapture]);
 
   // Stop transcription
   const stopTranscription = useCallback(() => {
-    console.log('🛑 Stopping Deepgram transcription...');
-    
-    // Clear speaker detection timer
-    if (speakerDetectionTimerRef.current) {
-      clearInterval(speakerDetectionTimerRef.current);
-      speakerDetectionTimerRef.current = null;
+    console.log('🛑 Stopping transcription...');
+    if (rescanTimerRef.current) {
+      clearInterval(rescanTimerRef.current);
+      rescanTimerRef.current = null;
     }
     
-    // Clear speaking history
-    speakingHistoryRef.current = [];
-    
-    if (serviceRef.current) {
-      serviceRef.current.stopTranscription();
-      serviceRef.current = null;
+    // Close WebSocket connection
+    if (wsRef.current) {
+      try {
+        wsRef.current.close();
+      } catch (error) {
+        console.error('Error closing WebSocket:', error);
+      }
+      wsRef.current = null;
     }
 
     // Clean up audio worklet
@@ -557,6 +567,7 @@ export const useDeepgramTranscription = (meetingId: string) => {
       try {
         streamRef.current.getTracks().forEach(track => {
           track.stop();
+          console.log('🛑 Stopped audio track:', track.kind);
         });
       } catch (error) {
         console.error('Error stopping audio tracks:', error);
@@ -587,13 +598,11 @@ export const useDeepgramTranscription = (meetingId: string) => {
       mixBusRef.current = null;
     }
 
-    if (rescanTimerRef.current) {
-      clearInterval(rescanTimerRef.current);
-      rescanTimerRef.current = null;
+    // Clear speaker detection timer
+    if (speakerDetectionTimerRef.current) {
+      clearInterval(speakerDetectionTimerRef.current);
+      speakerDetectionTimerRef.current = null;
     }
-
-    // Clear speaker mappings
-    speakerMapRef.current.clear();
 
     // Save transcript to local file
     const savedPath = localTranscriptStorageClient.endMeeting();
@@ -603,19 +612,20 @@ export const useDeepgramTranscription = (meetingId: string) => {
     }
 
     setIsTranscribing(false);
-    console.log('✅ Deepgram transcription stopped and cleaned up');
+    console.log('✅ Transcription stopped and cleaned up');
   }, []);
 
   // Clear transcripts
   const clearTranscripts = useCallback(() => {
-    console.log('🧹 Clearing transcripts...');
+    console.log('🧹 Clearing transcripts and resetting...');
     
+    // Force cleanup any existing connections
     stopTranscription();
+    
     setTranscripts([]);
     setSavedTranscriptPath(null);
-    speakerMapRef.current.clear();
     
-    // Reset local storage session
+    // Get all participants for reset
     const getAllParticipants = () => {
       const allParticipants = [];
       
@@ -651,6 +661,7 @@ export const useDeepgramTranscription = (meetingId: string) => {
     const allParticipants = getAllParticipants();
     const participantNames = allParticipants.map(p => p.name);
     
+    // Reset local storage session
     localTranscriptStorageClient.startMeeting(meetingId, {
       title: `Meeting ${meetingId}`,
       startTime: new Date(),
@@ -661,7 +672,7 @@ export const useDeepgramTranscription = (meetingId: string) => {
       language: 'English',
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
     });
-  }, [meetingId, localParticipant, participants, stopTranscription]);
+  }, [meetingId, localParticipant, participants]);
 
   // Cleanup on unmount
   useEffect(() => {

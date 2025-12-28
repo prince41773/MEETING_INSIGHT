@@ -21,6 +21,7 @@ interface TranscriptEntry {
   urgency?: 'low' | 'medium' | 'high';
   topic?: string;
   actionItems?: string[];
+  actionItemsData?: Array<{ text: string; assignedTo?: string }>;
   followUpRequired?: boolean;
 }
 
@@ -117,6 +118,19 @@ class LocalTranscriptStorageClient {
     // Enhanced transcript analysis
     const enhancedEntry = this.enhanceTranscriptData(entry, cleanText);
 
+    // Add business-focused analysis
+    (enhancedEntry as any).problems = this.extractProblems(cleanText);
+    (enhancedEntry as any).painPoints = this.extractPainPoints(cleanText);
+    (enhancedEntry as any).expectations = this.extractExpectations(cleanText);
+    (enhancedEntry as any).productivityBlockers = this.extractProductivityBlockers(cleanText);
+    (enhancedEntry as any).decisions = this.extractDecisions(cleanText);
+    
+    // Extract action items with better structure
+    const actionItemsData = this.extractActionItems(cleanText);
+    enhancedEntry.actionItemsData = actionItemsData;
+    // Keep old format for backward compatibility
+    enhancedEntry.actionItems = actionItemsData.map(item => item.text);
+
     this.currentTranscripts.push(enhancedEntry);
     this.lastProcessedText = cleanText;
 
@@ -192,8 +206,11 @@ class LocalTranscriptStorageClient {
     // Urgency detection
     enhancedEntry.urgency = this.detectUrgency(cleanText);
 
-    // Action items detection
-    enhancedEntry.actionItems = this.extractActionItems(cleanText);
+    // Action items detection with better structure
+    const actionItemsData = this.extractActionItems(cleanText);
+    enhancedEntry.actionItemsData = actionItemsData;
+    // Keep old format for backward compatibility
+    enhancedEntry.actionItems = actionItemsData.map(item => item.text);
     enhancedEntry.followUpRequired = enhancedEntry.actionItems.length > 0;
 
     // Speaking rate calculation (words per minute)
@@ -388,42 +405,191 @@ class LocalTranscriptStorageClient {
   }
 
   /**
-   * Extract action items from text
+   * Extract action items from text - only extract meaningful, complete action items
    */
-  private extractActionItems(text: string): string[] {
-    const actionItems: string[] = [];
+  private extractActionItems(text: string): Array<{ text: string; assignedTo?: string }> {
+    const actionItems: Array<{ text: string; assignedTo?: string }> = [];
     const lowerText = text.toLowerCase();
     
-    // Action phrases that indicate tasks or responsibilities
-    const actionPhrases = [
-      'need to', 'have to', 'must', 'should', 'will', 'going to',
-      'action item', 'follow up', 'send', 'call', 'meet', 'review',
-      'schedule', 'arrange', 'organize', 'prepare', 'complete',
-      'do', 'make', 'create', 'update', 'check', 'verify', 'confirm',
-      'discuss', 'decide', 'plan', 'implement', 'execute', 'finish'
+    // Only extract complete, meaningful action items (not fragments)
+    // Look for specific action patterns with clear tasks
+    const actionPatterns = [
+      /(?:need to|have to|must|should|will|going to)\s+([^.!?]+(?:proposal|cut|remove|find|focus|make|create|update|check|verify|confirm|send|call|meet|review|schedule|arrange|organize|prepare|complete|implement|execute|finish)[^.!?]*)/gi,
+      /(?:action item|follow up|task|todo|to do)[\s:]+([^.!?]+)/gi,
+      /(?:assign|assigned to|give to|hand over to)\s+(\w+)[\s:]+([^.!?]+)/gi,
     ];
     
-    // Question phrases that might indicate action items
-    const questionPhrases = [
-      'what we have done', 'what are the minutes', 'what are the purposes',
-      'how are you', 'what is the status', 'when will', 'where should'
-    ];
+    // Extract assignments explicitly mentioned
+    const assignmentPattern = /(?:assign|assigned to|give to|hand over to|for)\s+(\w+)/gi;
+    let assignedTo: string | undefined;
+    const assignmentMatch = assignmentPattern.exec(text);
+    if (assignmentMatch) {
+      assignedTo = assignmentMatch[1];
+    }
     
-    // Check for action phrases
-    actionPhrases.forEach(phrase => {
-      if (lowerText.includes(phrase) && text.length > 8) {
-        actionItems.push(text);
+    // Only add if it's a complete sentence with meaningful content
+    if (text.length > 15 && (
+      lowerText.includes('need to') || 
+      lowerText.includes('must') || 
+      lowerText.includes('should') ||
+      lowerText.includes('will') ||
+      lowerText.includes('action item') ||
+      lowerText.includes('follow up') ||
+      lowerText.includes('task')
+    )) {
+      // Make sure it's not just a fragment
+      if (text.trim().endsWith('.') || text.trim().endsWith('!') || text.trim().endsWith('?')) {
+        actionItems.push({ text: text.trim(), assignedTo });
+      } else if (text.length > 30) {
+        // Longer phrases are likely complete thoughts
+        actionItems.push({ text: text.trim(), assignedTo });
       }
-    });
-    
-    // Check for question phrases that might indicate action items
-    questionPhrases.forEach(phrase => {
-      if (lowerText.includes(phrase) && text.length > 10) {
-        actionItems.push(text);
-      }
-    });
+    }
     
     return actionItems;
+  }
+
+  /**
+   * Extract problems/issues mentioned in the text - only meaningful, complete problems
+   */
+  private extractProblems(text: string): string[] {
+    const problems: string[] = [];
+    const lowerText = text.toLowerCase();
+    
+    const problemIndicators = [
+      'problem', 'issue', 'challenge', 'difficulty', 'trouble', 'error',
+      'bug', 'broken', 'not working', 'failed', 'failure', 'blocked',
+      'stuck', 'cannot', "can't", 'unable', 'impossible', 'wrong',
+      'missing', 'lack', 'shortage', 'delay', 'late', 'overdue',
+      'concern', 'worry', 'risk', 'threat', 'danger', 'down', 'responsible'
+    ];
+    
+    // Only extract if it's a meaningful problem statement (not just a fragment)
+    const hasProblemKeyword = problemIndicators.some(indicator => lowerText.includes(indicator));
+    
+    if (hasProblemKeyword && text.length > 15) {
+      // Filter out fragments that are just descriptions (like "has black curly hairs")
+      const isFragment = /^(has|is|are|was|were|he|she|it|they)\s+/i.test(text.trim()) && 
+                         text.length < 30 && 
+                         !lowerText.includes('problem') && 
+                         !lowerText.includes('issue') && 
+                         !lowerText.includes('challenge');
+      
+      if (!isFragment) {
+        // Make sure it's a complete thought
+        if (text.trim().endsWith('.') || text.trim().endsWith('!') || text.trim().endsWith('?')) {
+          problems.push(text.trim());
+        } else if (text.length > 40) {
+          // Longer phrases are likely complete thoughts
+          problems.push(text.trim());
+        }
+      }
+    }
+    
+    return problems;
+  }
+
+  /**
+   * Extract pain points (frustrations, inefficiencies)
+   */
+  private extractPainPoints(text: string): string[] {
+    const painPoints: string[] = [];
+    const lowerText = text.toLowerCase();
+    
+    const painIndicators = [
+      'frustrating', 'annoying', 'inefficient', 'slow', 'waste of time',
+      'complicated', 'confusing', 'difficult', 'hard to', 'struggle',
+      'wish', 'hope', 'would be better', 'should be', 'need improvement',
+      'not easy', 'not simple', 'too much', 'too many', 'overwhelming',
+      'tedious', 'repetitive', 'manual', 'time consuming', 'bottleneck'
+    ];
+    
+    painIndicators.forEach(indicator => {
+      if (lowerText.includes(indicator) && text.length > 10) {
+        painPoints.push(text);
+      }
+    });
+    
+    return painPoints;
+  }
+
+  /**
+   * Extract expectations/hopes (what people want/need) - only complete, meaningful expectations
+   */
+  private extractExpectations(text: string): string[] {
+    const expectations: string[] = [];
+    const lowerText = text.toLowerCase();
+    
+    // Only extract complete expectations, not fragments
+    // Look for patterns that indicate a clear need/want/expectation
+    const expectationPatterns = [
+      /(?:want|need|expect|hope|wish|would like|looking for|seeking|require)\s+[^.!?]+(?:to|for|that|a|an|the)[^.!?]+/gi,
+      /(?:should have|must have|need to have)\s+[^.!?]+/gi,
+      /(?:would be great|would help|would make|would improve|would save|would reduce|would increase|would enable|would allow|would let|would support|would facilitate)\s+[^.!?]+/gi,
+    ];
+    
+    // Only add if it's a complete, meaningful expectation (not just a fragment)
+    if (text.length > 20) {
+      const hasExpectationKeyword = /(?:want|need|expect|hope|wish|would like|looking for|seeking|require|should have|must have|would be great|would help|would make|would improve|would save|would reduce|would increase|would enable|would allow|would let|would support|would facilitate)/i.test(text);
+      
+      if (hasExpectationKeyword) {
+        // Make sure it's a complete thought
+        if (text.trim().endsWith('.') || text.trim().endsWith('!') || text.trim().endsWith('?')) {
+          expectations.push(text.trim());
+        } else if (text.length > 40) {
+          // Longer phrases are likely complete thoughts
+          expectations.push(text.trim());
+        }
+      }
+    }
+    
+    return expectations;
+  }
+
+  /**
+   * Extract productivity blockers
+   */
+  private extractProductivityBlockers(text: string): string[] {
+    const blockers: string[] = [];
+    const lowerText = text.toLowerCase();
+    
+    const blockerIndicators = [
+      'blocking', 'blocked', 'waiting for', 'depends on', 'cannot proceed',
+      'stuck', 'delayed', 'postponed', 'on hold', 'pending', 'bottleneck',
+      'slowing down', 'hindering', 'preventing', 'stopping', 'interrupting',
+      'distracting', 'taking too long', 'too slow', 'inefficient process'
+    ];
+    
+    blockerIndicators.forEach(indicator => {
+      if (lowerText.includes(indicator) && text.length > 10) {
+        blockers.push(text);
+      }
+    });
+    
+    return blockers;
+  }
+
+  /**
+   * Extract decisions made
+   */
+  private extractDecisions(text: string): string[] {
+    const decisions: string[] = [];
+    const lowerText = text.toLowerCase();
+    
+    const decisionIndicators = [
+      'decided', 'decision', 'agreed', 'agreement', 'approved', 'approval',
+      'chosen', 'selected', 'opted for', 'going with', 'will use',
+      'will do', 'will implement', 'will proceed', 'will move forward',
+      'finalized', 'settled on', 'concluded', 'resolved', 'determined'
+    ];
+    
+    decisionIndicators.forEach(indicator => {
+      if (lowerText.includes(indicator) && text.length > 10) {
+        decisions.push(text);
+      }
+    });
+    
+    return decisions;
   }
 
   /**
@@ -614,6 +780,9 @@ CLEAN TRANSCRIPT
 ENHANCED TRANSCRIPT WITH AI ANALYSIS
 ================================================================================
 
+This section provides detailed analysis of each participant's contributions, 
+helping you understand engagement levels, communication patterns, and key insights.
+
 `;
 
     // Group transcripts by speaker for AI analysis
@@ -646,34 +815,98 @@ ENHANCED TRANSCRIPT WITH AI ANALYSIS
 
     // Summary section
     content += `================================================================================
-MEETING SUMMARY & INSIGHTS
+MEETING SUMMARY & KEY METRICS
 ================================================================================
 
-Key Statistics:
+Engagement Overview:
   - Total Utterances: ${cleanedTranscripts.length}
+  - Active Participants: ${new Set(cleanedTranscripts.map(t => t.speakerName)).size}
   - Questions Asked: ${cleanedTranscripts.filter(t => t.isQuestion).length}
   - Action Items Identified: ${cleanedTranscripts.filter(t => t.followUpRequired).length}
   - Technical Terms Mentioned: ${new Set(cleanedTranscripts.flatMap(t => t.technicalTerms || [])).size}
 
-Emotion Analysis:
-  - Positive: ${cleanedTranscripts.filter(t => t.emotion === 'positive' || t.emotion === 'excited').length}
-  - Neutral: ${cleanedTranscripts.filter(t => t.emotion === 'neutral').length}
-  - Negative: ${cleanedTranscripts.filter(t => t.emotion === 'negative' || t.emotion === 'concerned').length}
+Communication Sentiment:
+  - Positive: ${cleanedTranscripts.filter(t => t.emotion === 'positive' || t.emotion === 'excited').length} utterances
+  - Neutral: ${cleanedTranscripts.filter(t => t.emotion === 'neutral').length} utterances
+  - Negative/Concerned: ${cleanedTranscripts.filter(t => t.emotion === 'negative' || t.emotion === 'concerned').length} utterances
 
-Topics Discussed:
-${Array.from(new Set(cleanedTranscripts.map(t => t.topic))).map(topic => 
-  `  - ${topic}: ${cleanedTranscripts.filter(t => t.topic === topic).length} mentions`
-).join('\n')}
+Topics & Themes:
+${(() => {
+    const topics = Array.from(new Set(cleanedTranscripts.map(t => t.topic).filter(Boolean)));
+    if (topics.length > 0) {
+      return topics.map(topic => 
+        `  - ${topic!.charAt(0).toUpperCase() + topic!.slice(1)}: ${cleanedTranscripts.filter(t => t.topic === topic).length} mentions`
+      ).join('\n');
+    }
+    return '  - General discussion';
+  })()}
 
-Technical Terms Detected:
-${Array.from(new Set(cleanedTranscripts.flatMap(t => t.technicalTerms || []))).map(term => 
-  `  - ${term}: ${cleanedTranscripts.filter(t => t.technicalTerms?.includes(term)).length} mentions`
-).join('\n')}
+Technical Terms & Jargon:
+${Array.from(new Set(cleanedTranscripts.flatMap(t => t.technicalTerms || []))).slice(0, 10).map(term => 
+  `  - ${term.charAt(0).toUpperCase() + term.slice(1)}: ${cleanedTranscripts.filter(t => t.technicalTerms?.includes(term)).length} mentions`
+).join('\n') || '  - No specific technical terms detected'}
 
 Action Items Requiring Follow-up:
-${cleanedTranscripts.filter(t => t.followUpRequired).map((transcript, index) => 
-  `  ${index + 1}. ${transcript.text} (${transcript.speakerName})`
-).join('\n')}
+${(() => {
+    const actionItemsData = cleanedTranscripts.flatMap(t => (t as any).actionItemsData || []);
+    const uniqueActionItems = Array.from(new Map(actionItemsData.map(item => [item.text, item])).values());
+    
+    if (uniqueActionItems.length > 0) {
+      return uniqueActionItems.map((item, index) => {
+        const assignedPart = item.assignedTo ? ` (Assigned to: ${item.assignedTo})` : '';
+        return `  ${index + 1}. ${item.text}${assignedPart}`;
+      }).join('\n');
+    }
+    return '  - No action items requiring immediate follow-up identified';
+  })()}
+
+Questions Asked During Meeting:
+${cleanedTranscripts.filter(t => t.isQuestion).length > 0
+  ? cleanedTranscripts.filter(t => t.isQuestion).map((transcript, index) => 
+      `  ${index + 1}. ${transcript.speakerName}: "${transcript.text}"`
+    ).join('\n')
+  : '  - No questions were asked during the meeting'}
+
+================================================================================
+BUSINESS INSIGHTS & ANALYSIS
+================================================================================
+
+Problems & Issues Identified:
+${Array.from(new Set(cleanedTranscripts.flatMap(t => (t as any).problems || []))).map((problem, index) => 
+  `  ${index + 1}. ${problem}`
+).join('\n') || '  - No specific problems mentioned'}
+
+Pain Points & Frustrations:
+${Array.from(new Set(cleanedTranscripts.flatMap(t => (t as any).painPoints || []))).map((pain, index) => 
+  `  ${index + 1}. ${pain}`
+).join('\n') || '  - No pain points identified'}
+
+Expectations & Needs Expressed:
+${(() => {
+    const expectations = Array.from(new Set(cleanedTranscripts.flatMap(t => (t as any).expectations || [])));
+    // Filter out very short or incomplete expectations
+    const meaningfulExpectations = expectations.filter(exp => exp.length > 20 && !exp.match(/^(so|and|but|or|the|a|an)\s/i));
+    
+    if (meaningfulExpectations.length > 0) {
+      return meaningfulExpectations.map((expectation, index) => 
+        `  ${index + 1}. ${expectation}`
+      ).join('\n');
+    }
+    return '  - No specific expectations or needs were explicitly mentioned';
+  })()}
+
+Productivity Blockers:
+${Array.from(new Set(cleanedTranscripts.flatMap(t => (t as any).productivityBlockers || []))).map((blocker, index) => 
+  `  ${index + 1}. ${blocker}`
+).join('\n') || '  - No productivity blockers identified'}
+
+Decisions Made:
+${Array.from(new Set(cleanedTranscripts.flatMap(t => (t as any).decisions || []))).map((decision, index) => 
+  `  ${index + 1}. ${decision}`
+).join('\n') || '  - No explicit decisions documented'}
+
+Key Business Takeaways:
+${this.generateBusinessTakeaways(cleanedTranscripts)}
 
 ================================================================================
 Transcript generated on: ${endTime.toLocaleString()}
@@ -869,6 +1102,58 @@ Enhanced with AI analysis for Meeting Monitor
    */
   getCurrentMeetingId(): string | null {
     return this.currentMeetingId;
+  }
+
+  /**
+   * Generate business takeaways summary
+   */
+  private generateBusinessTakeaways(transcripts: TranscriptEntry[]): string {
+    const problems = Array.from(new Set(transcripts.flatMap(t => (t as any).problems || [])));
+    const painPoints = Array.from(new Set(transcripts.flatMap(t => (t as any).painPoints || [])));
+    const expectations = Array.from(new Set(transcripts.flatMap(t => (t as any).expectations || [])));
+    const blockers = Array.from(new Set(transcripts.flatMap(t => (t as any).productivityBlockers || [])));
+    const decisions = Array.from(new Set(transcripts.flatMap(t => (t as any).decisions || [])));
+
+    const takeaways: string[] = [];
+
+    if (problems.length > 0) {
+      takeaways.push(`• ${problems.length} problem(s) identified that need attention`);
+    }
+    if (painPoints.length > 0) {
+      takeaways.push(`• ${painPoints.length} pain point(s) highlighted - opportunities for improvement`);
+    }
+    if (expectations.length > 0) {
+      takeaways.push(`• ${expectations.length} expectation(s) expressed - indicates desired outcomes`);
+    }
+    if (blockers.length > 0) {
+      takeaways.push(`• ${blockers.length} productivity blocker(s) found - may require process changes`);
+    }
+    if (decisions.length > 0) {
+      takeaways.push(`• ${decisions.length} decision(s) made - should be documented and followed up`);
+    }
+    if (transcripts.filter(t => t.isQuestion).length > 0) {
+      takeaways.push(`• ${transcripts.filter(t => t.isQuestion).length} question(s) asked - may indicate knowledge gaps or need for clarification`);
+    }
+
+    return takeaways.length > 0 
+      ? takeaways.map((t, i) => `  ${i + 1}. ${t}`).join('\n')
+      : '  - Meeting completed with standard discussion flow';
+  }
+
+  /**
+   * Get all transcripts for QnA (returns full transcript text)
+   */
+  getAllTranscripts(): TranscriptEntry[] {
+    return [...this.currentTranscripts];
+  }
+
+  /**
+   * Get transcript text for QnA search
+   */
+  getTranscriptText(): string {
+    return this.currentTranscripts
+      .map(t => `${t.speakerName || 'Speaker'}: ${t.text}`)
+      .join('\n');
   }
 }
 
