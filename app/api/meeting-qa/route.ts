@@ -18,10 +18,19 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Get Gemini API key
+    // Get Gemini API key with detailed logging
     const geminiApiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+    const apiKeySource = process.env.GEMINI_API_KEY ? 'GEMINI_API_KEY' : (process.env.NEXT_PUBLIC_GEMINI_API_KEY ? 'NEXT_PUBLIC_GEMINI_API_KEY' : 'NONE');
     
-    if (!geminiApiKey) {
+    console.log('🔍 [GEMINI DEBUG] API Key Check:');
+    console.log('  - Source:', apiKeySource);
+    console.log('  - Present:', !!geminiApiKey);
+    console.log('  - Length:', geminiApiKey?.length || 0);
+    console.log('  - First 10 chars:', geminiApiKey ? `${geminiApiKey.substring(0, 10)}...` : 'N/A');
+    console.log('  - Last 10 chars:', geminiApiKey && geminiApiKey.length > 10 ? `...${geminiApiKey.substring(geminiApiKey.length - 10)}` : 'N/A');
+    
+    if (!geminiApiKey || geminiApiKey.trim().length === 0) {
+      console.log('❌ [GEMINI DEBUG] No API key found - using fallback');
       // Fallback to simple QnA if Gemini is not configured
       return NextResponse.json({
         answer: generateSimpleAnswer(question, transcripts),
@@ -38,9 +47,78 @@ export async function POST(request: NextRequest) {
       })
       .join('\n');
 
-    // Initialize Gemini
+    // Initialize Gemini - fetch available models from API first
+    let modelName = 'gemini-2.5-flash'; // Default fallback (user requested)
+    let model;
+    
+    try {
+      console.log('🔍 [GEMINI DEBUG] Fetching available models from API...');
+      const modelsResponse = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${geminiApiKey}`
+      );
+      
+      if (modelsResponse.ok) {
+        const modelsData = await modelsResponse.json();
+        const availableModels = modelsData.models || [];
+        const modelNames = availableModels.map((m: any) => m.name).filter(Boolean);
+        console.log('📋 [GEMINI DEBUG] Available models:', modelNames.join(', '));
+        
+        // Find a model that supports generateContent - prefer "lite" models for better quota
+        // Priority: lite models > flash models > pro models
+        const findModel = (patterns: string[]) => {
+          for (const pattern of patterns) {
+            const model = availableModels.find((m: any) => 
+              m.name && 
+              m.name.includes(pattern) &&
+              m.supportedGenerationMethods?.includes('generateContent')
+            );
+            if (model) return model;
+          }
+          return null;
+        };
+        
+        // Priority: gemini-2.5-flash first (user requested)
+        let textModel = findModel(['gemini-2.5-flash']);
+        
+        // If not found, try other flash models
+        if (!textModel) {
+          textModel = findModel(['flash']);
+        }
+        
+        // Then try lite models (better quota limits)
+        if (!textModel) {
+          textModel = findModel(['flash-lite', 'lite']);
+        }
+        
+        // Last resort: try pro models
+        if (!textModel) {
+          textModel = findModel(['pro', 'gemini']);
+        }
+        
+        if (textModel) {
+          // Remove 'models/' prefix if present
+          modelName = textModel.name.replace(/^models\//, '');
+          console.log('✅ [GEMINI DEBUG] Selected model:', modelName);
+          console.log('  - Model supports:', textModel.supportedGenerationMethods?.join(', ') || 'N/A');
+        } else {
+          console.log('⚠️ [GEMINI DEBUG] No suitable model found, using default:', modelName);
+        }
+      } else {
+        console.log('⚠️ [GEMINI DEBUG] Could not fetch models list, using default:', modelName);
+        console.log('  - Response status:', modelsResponse.status);
+      }
+    } catch (listError: any) {
+      console.log('⚠️ [GEMINI DEBUG] Error fetching models, using default:', modelName);
+      console.log('  - Error:', listError.message);
+    }
+    
+    console.log('🔍 [GEMINI DEBUG] Initializing Gemini:');
+    console.log('  - Model:', modelName);
+    console.log('  - Transcript length:', transcriptText.length, 'characters');
+    console.log('  - Transcript entries:', transcripts.length);
+    
     const genAI = new GoogleGenerativeAI(geminiApiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+    model = genAI.getGenerativeModel({ model: modelName });
 
     // Create a comprehensive prompt
     const prompt = `You are an intelligent meeting assistant. Your job is to answer questions about a meeting transcript in a natural, conversational, and helpful way.
@@ -61,35 +139,134 @@ USER QUESTION: ${question}
 Please provide a helpful, natural answer based ONLY on the transcript above. If the question cannot be answered from the transcript, politely explain that the information is not available in the meeting discussion.`;
 
     try {
+      // Log detailed request information
+      console.log('🔍 [GEMINI DEBUG] Making API request...');
+      console.log('📤 [GEMINI DEBUG] Request Details:');
+      console.log('  - API Endpoint: https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent');
+      console.log('  - Method: POST');
+      console.log('  - Model:', modelName);
+      console.log('  - API Key: ' + geminiApiKey.substring(0, 10) + '...' + geminiApiKey.substring(geminiApiKey.length - 5) + ' (masked)');
+      console.log('  - Request Body Structure:');
+      console.log('    {');
+      console.log('      "contents": [{');
+      console.log('        "parts": [{');
+      console.log('          "text": "<prompt text>"');
+      console.log('        }]');
+      console.log('      }]');
+      console.log('    }');
+      console.log('  - Prompt Length:', prompt.length, 'characters');
+      console.log('  - Prompt Preview (first 200 chars):', prompt.substring(0, 200) + '...');
+      console.log('  - Prompt Preview (last 100 chars):', '...' + prompt.substring(prompt.length - 100));
+      console.log('  - Transcript Entries:', transcripts.length);
+      console.log('  - User Question:', question);
+      console.log('  - Full Request URL: https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + geminiApiKey.substring(0, 10) + '...');
+      
+      const startTime = Date.now();
       const result = await model.generateContent(prompt);
       const response = await result.response;
       const answer = response.text();
+      const duration = Date.now() - startTime;
+
+      console.log('✅ [GEMINI DEBUG] Success:');
+      console.log('  - Response time:', duration, 'ms');
+      console.log('  - Answer length:', answer.length, 'characters');
+      console.log('  - Response preview (first 200 chars):', answer.substring(0, 200) + (answer.length > 200 ? '...' : ''));
+      console.log('  - Full response available:', answer.length > 0);
 
       return NextResponse.json({ answer });
     } catch (geminiError: any) {
-      console.error('Gemini API error:', geminiError);
+      // Check error type first to reduce logging for known quota issues
+      const status = geminiError?.status;
+      const message = geminiError?.message || '';
+      const isQuotaError = status === 429 || 
+                          message?.toLowerCase().includes('quota') ||
+                          message?.toLowerCase().includes('rate limit') ||
+                          message?.toLowerCase().includes('too many requests');
       
-      // Check if it's a quota/rate limit error
-      const isQuotaError = geminiError.status === 429 || 
-                          geminiError.message?.includes('quota') ||
-                          geminiError.message?.includes('rate limit') ||
-                          geminiError.message?.includes('Too Many Requests');
+      // Log request details in error case
+      console.error('📤 [GEMINI DEBUG] Failed Request Details:');
+      console.error('  - API Endpoint: https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent');
+      console.error('  - Method: POST');
+      console.error('  - Model:', modelName);
+      console.error('  - Prompt Length:', prompt.length, 'characters');
       
-      if (isQuotaError) {
-        console.log('⚠️ Gemini API quota exceeded, falling back to simple QnA');
-        // Fallback to simple QnA with a note
-        const simpleAnswer = generateSimpleAnswer(question, transcripts);
-        return NextResponse.json({ 
-          answer: simpleAnswer,
-          note: 'Note: Using basic QnA mode due to API quota limits. For enhanced AI responses, please check your Gemini API quota.'
-        });
+      // Only log full details for non-quota errors (quota errors are expected and handled)
+      if (!isQuotaError) {
+        console.error('❌ [GEMINI DEBUG] Full Error Details:');
+        console.error('  - Error Type:', geminiError?.constructor?.name || typeof geminiError);
+        console.error('  - Status Code:', status || 'N/A');
+        console.error('  - Status Text:', geminiError?.statusText || 'N/A');
+        console.error('  - Error Message:', message || 'N/A');
+        console.error('  - Error Details:', geminiError?.errorDetails || 'N/A');
+        console.error('  - Full Error:', JSON.stringify(geminiError, Object.getOwnPropertyNames(geminiError), 2));
+      } else {
+        // Brief log for quota errors but still show request details
+        console.log('⚠️ [GEMINI DEBUG] API quota exceeded - using fallback QnA');
+        console.log('  - Requested URL: https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent');
+        console.log('  - Status: 429 Too Many Requests');
       }
       
-      // For other errors, also fallback but log the error
-      console.log('⚠️ Gemini API error, falling back to simple QnA:', geminiError.message);
-      return NextResponse.json({
-        answer: generateSimpleAnswer(question, transcripts),
-      });
+      // Error details (already extracted above for quota check)
+      const errorDetails = geminiError?.errorDetails || '';
+      
+      const isAuthError = status === 401 || 
+                         status === 403 ||
+                         message?.toLowerCase().includes('api key') ||
+                         message?.toLowerCase().includes('authentication') ||
+                         message?.toLowerCase().includes('unauthorized') ||
+                         message?.toLowerCase().includes('forbidden');
+      
+      const isInvalidModel = (status === 400 || status === 404) && 
+                            (message?.toLowerCase().includes('model') || 
+                             message?.toLowerCase().includes('invalid') ||
+                             message?.toLowerCase().includes('not found') ||
+                             message?.toLowerCase().includes('not supported'));
+      
+      // Only log detailed classification for non-quota errors
+      if (!isQuotaError) {
+        console.error('🔍 [GEMINI DEBUG] Error Classification:');
+        console.error('  - Is Quota Error:', isQuotaError);
+        console.error('  - Is Auth Error:', isAuthError);
+        console.error('  - Is Invalid Model:', isInvalidModel);
+      }
+      
+      // Determine the actual issue
+      let errorReason = 'Unknown error';
+      if (isAuthError) {
+        errorReason = 'API key authentication failed - check if the key is valid and active';
+      } else if (isQuotaError) {
+        errorReason = 'API quota/rate limit exceeded';
+      } else if (isInvalidModel) {
+        errorReason = 'Invalid model name or model not available';
+      } else if (status) {
+        errorReason = `HTTP ${status}: ${message || 'Unknown error'}`;
+      } else {
+        errorReason = message || 'Unknown error occurred';
+      }
+      
+      if (!isQuotaError) {
+        console.error('  - Determined Reason:', errorReason);
+      }
+      
+      // Always fallback to simple QnA
+      const simpleAnswer = generateSimpleAnswer(question, transcripts);
+      
+      // Only include debug info in development mode
+      const response: any = { answer: simpleAnswer };
+      
+      if (process.env.NODE_ENV === 'development') {
+        response.debug = {
+          status,
+          message: message.substring(0, 200), // Truncate long messages
+          errorType: isAuthError ? 'AUTH_ERROR' : isQuotaError ? 'QUOTA_ERROR' : isInvalidModel ? 'INVALID_MODEL' : 'UNKNOWN_ERROR',
+          errorReason
+        };
+      } else if (isQuotaError) {
+        // In production, only show a user-friendly note for quota errors
+        response.note = 'Using basic QnA mode. Enhanced AI responses are temporarily unavailable due to API quota limits.';
+      }
+      
+      return NextResponse.json(response);
     }
   } catch (error) {
     console.error('QnA API error:', error);
